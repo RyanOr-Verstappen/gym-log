@@ -50,7 +50,7 @@
 </style>
 </head>
 <body>
-<header><h1>Gym Log</h1></header>
+<header><h1>Gym Log <span class="mute" style="font-weight:400">v2.3</span></h1></header>
 <nav>
   <button id="tab-log" class="on">記錄</button>
   <button id="tab-hist">歷史</button>
@@ -151,15 +151,22 @@
     <div class="card">
       <label for="histsearch" style="margin-top:0">搜尋器材名</label>
       <input type="search" id="histsearch" placeholder="例如：飛鳥、pulldown">
-      <label for="histfilter">或者按器材分類</label>
-      <select id="histfilter"></select>
-      <div class="mute" id="histcount" style="margin-top:8px"></div>
+      <div class="row" style="align-items:flex-start">
+        <div style="min-width:0"><label for="histdate">按日期</label>
+          <select id="histdate"></select></div>
+        <div style="min-width:0"><label for="histfilter">按器材</label>
+          <select id="histfilter"></select></div>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <div class="mute" id="histcount"></div>
+        <button class="btn ghost small hidden" id="histclear" type="button" style="flex:none">清除篩選</button>
+      </div>
     </div>
     <div id="hist"></div>
   </section>
 
   <section id="view-ex" class="hidden">
-    <p class="mute">改名：改完撳「儲存名稱」。刪除器材會連佢嘅記錄一齊刪，要撳兩次確認。</p>
+    <p class="mute">改名：改完撳「儲存名稱」。相片：撳左邊個框或者「加相片／換相片」。刪除器材會連佢嘅記錄一齊刪，要撳兩次確認。</p>
     <div id="exlist"></div>
   </section>
 
@@ -252,7 +259,7 @@
       $('tab-' + k).classList.toggle('on', k === name);
     });
     if (name === 'log') { renderSelect($('exsel').value); showLast(); checkBackup(); }
-    if (name === 'hist') { fillFilter('histfilter'); renderHist(); }
+    if (name === 'hist') { fillFilter('histfilter'); fillDateFilter(); renderHist(); }
     if (name === 'ex') renderExList();
     if (name === 'exp') fillFilter('expfilter');
   }
@@ -270,8 +277,23 @@
     });
     sel.value = keep; if (sel.value !== keep) sel.value = '';
   }
+  // date filter for the history tab: one option per training day, newest first
+  var WD = ['日', '一', '二', '三', '四', '五', '六'];
+  function weekday(d) { var p = d.split('-'); var dt = new Date(+p[0], +p[1] - 1, +p[2]); return isNaN(dt) ? '' : '（' + WD[dt.getDay()] + '）'; }
+  function fillDateFilter() {
+    var sel = $('histdate'); var keep = sel.value;
+    var cnt = {};
+    state.logs.forEach(function (l) { cnt[l.date] = (cnt[l.date] || 0) + 1; });
+    var dates = Object.keys(cnt).sort().reverse();
+    sel.innerHTML = '';
+    sel.appendChild(el('option', { value: '', text: '全部日期（' + dates.length + ' 日）' }));
+    dates.forEach(function (d) { sel.appendChild(el('option', { value: d, text: d + weekday(d) + '（' + cnt[d] + '）' })); });
+    sel.value = keep; if (sel.value !== keep) sel.value = '';
+  }
+  $('histdate').onchange = renderHist;
   $('histfilter').onchange = renderHist;
   $('histsearch').oninput = renderHist;
+  $('histclear').onclick = function () { $('histdate').value = ''; $('histfilter').value = ''; $('histsearch').value = ''; renderHist(); };
 
   // ---- body-part categories
   var CATS = ['胸', '背', '肩', '二頭', '三頭', '腳', '臀', 'Core', '其他'];
@@ -542,18 +564,21 @@
   function renderHist() {
     var box = $('hist'); box.innerHTML = '';
     var f = $('histfilter').value;
+    var fd = $('histdate').value;
     var picked = f ? state.logs.filter(function (l) { return l.exId === f; }) : state.logs;
+    if (fd) picked = picked.filter(function (l) { return l.date === fd; });
     var q = $('histsearch').value.trim().toLowerCase();
     if (q) picked = picked.filter(function (l) { var ex = exById(l.exId); return ex && ex.name.toLowerCase().indexOf(q) >= 0; });
     $('histcount').textContent = '共 ' + picked.length + ' 條記錄';
-    if (!picked.length) { box.appendChild(el('p', { class: 'mute', text: '未有記錄。' })); return; }
+    $('histclear').classList.toggle('hidden', !(f || fd || q));
+    if (!picked.length) { box.appendChild(el('p', { class: 'mute', text: (f || fd || q) ? '冇符合篩選嘅記錄。' : '未有記錄。' })); return; }
     var logs = picked.slice().sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
     var lastDate = null;
     logs.forEach(function (l) {
       if (l.date !== lastDate) {
         lastDate = l.date; var dx = dayOf(l.date);
         var hd = el('div', { class: 'mute', style: 'margin:14px 0 6px;font-size:14px' }, [
-          el('div', { text: l.date, style: 'font-weight:600;color:var(--ink)' }),
+          el('div', { text: l.date + weekday(l.date), style: 'font-weight:600;color:var(--ink)' }),
           el('div', { text: dx ? '狀態：' + fmtDay(dx) : '狀態：未填' })
         ]);
         var fb = el('button', { class: 'btn ghost small', type: 'button', text: dx ? '改當日狀態' : '補填當日狀態', style: 'margin-top:6px' });
@@ -577,14 +602,14 @@
       sortedEx().forEach(function (x) { if (x.id !== l.exId) mv.appendChild(el('option', { value: x.id, text: x.name })); });
       mv.onchange = function () {
         if (!mv.value) return;
-        l.exId = mv.value; persist(); fillFilter('histfilter'); renderHist(); toast('已改器材 ✓');
+        l.exId = mv.value; persist(); fillFilter('histfilter'); fillDateFilter(); renderHist(); toast('已改器材 ✓');
       };
       info.appendChild(mv);
 
       var del = el('button', { class: 'btn ghost small', type: 'button', style: 'margin-top:8px' });
       twoTap(del, '刪除', '再撳一次確認刪除', function () {
         state.logs = state.logs.filter(function (x) { return x.id !== l.id; });
-        persist(); fillFilter('histfilter'); renderHist(); toast('已刪除 ✓');
+        persist(); fillFilter('histfilter'); fillDateFilter(); renderHist(); toast('已刪除 ✓');
       });
       var ed = el('button', { class: 'btn small', type: 'button', text: '修改', style: 'margin-top:8px' });
       ed.onclick = function () { startEdit(l); };
@@ -598,6 +623,7 @@
   }
 
   // ---- manage exercises
+  var pendingName = {}; // typed-but-unsaved names survive a re-render (e.g. after adding a photo)
   function renderExList() {
     var box = $('exlist'); box.innerHTML = '';
     if (!state.exercises.length) { box.appendChild(el('p', { class: 'mute', text: '未有器材。' })); return; }
@@ -610,13 +636,14 @@
   function renderExCard(x) {
       var box = $('exlist');
       var n = countLogs(x.id);
-      var inp = el('input', { type: 'text' }); inp.value = x.name;
+      var inp = el('input', { type: 'text' }); inp.value = pendingName[x.id] != null ? pendingName[x.id] : x.name;
+      inp.oninput = function () { if (inp.value !== x.name) pendingName[x.id] = inp.value; else delete pendingName[x.id]; };
       var save = el('button', { class: 'btn small', type: 'button', text: '儲存名稱' });
       save.onclick = function () {
         var v = inp.value.trim();
         if (!v) { toast('名稱唔可以空白'); return; }
         if (nameTaken(v, x.id)) { toast('已經有同名器材'); return; }
-        x.name = v; persist(); renderExList(); toast('已改名 ✓');
+        x.name = v; delete pendingName[x.id]; persist(); renderExList(); toast('已改名 ✓');
       };
       var del = el('button', { class: 'btn ghost small', type: 'button' });
       twoTap(del, '刪除器材', n ? '再撳一次：連 ' + n + ' 條記錄一齊刪' : '再撳一次確認刪除', function () {
@@ -627,12 +654,48 @@
       var cs = el('select', { style: 'margin-top:8px' });
       fillCatOptions(cs, catOf(x));
       cs.onchange = function () { x.cat = cs.value; persist(); renderExList(); toast('已改去「' + cs.value + '」✓'); };
+
+      // photo: add / replace / remove
+      var file = el('input', { type: 'file', accept: 'image/*', style: 'position:absolute;width:1px;height:1px;opacity:0;pointer-events:none' });
+      var pick = el('button', { class: 'btn ghost small', type: 'button', text: x.photo ? '換相片' : '＋ 加相片' });
+      pick.onclick = function () { file.click(); };
+      file.onchange = function () {
+        var f = file.files[0]; if (!f) return;
+        pick.textContent = '處理緊…';
+        resizeImage(f, function (photo) {
+          if (!photo) { toast('讀唔到呢張相，試另一張'); renderExList(); return; }
+          var old = x.photo; x.photo = photo;
+          if (!persist()) { x.photo = old; renderExList(); return; }
+          renderExList(); toast(old ? '已換相片 ✓' : '已加相片 ✓');
+        });
+      };
+      var photoBtns = [pick];
+      if (x.photo) {
+        var rm = el('button', { class: 'btn ghost small', type: 'button' });
+        twoTap(rm, '移除相片', '再撳一次確認移除', function () {
+          var old = x.photo; x.photo = '';
+          if (!persist()) { x.photo = old; return; }
+          renderExList(); toast('已移除相片 ✓');
+        });
+        photoBtns.push(rm);
+      }
+
       var head = [];
-      if (x.photo) head.push(el('img', { class: 'thumb', src: x.photo, alt: '' }));
-      head.push(el('div', { style: 'flex:1;min-width:0' }, [inp, cs, el('div', { class: 'mute', style: 'margin-top:6px', text: n + ' 條記錄' })]));
-      box.appendChild(el('div', { class: 'card' }, [
+      if (x.photo) {
+        var img = el('img', { class: 'thumb', src: x.photo, alt: '撳一下換相片', style: 'cursor:pointer' });
+        img.onclick = function () { file.click(); };
+        head.push(img);
+      } else {
+        var ph = el('button', { class: 'thumb', type: 'button', text: '＋相', style: 'border:1px dashed var(--line);background:var(--bg);color:var(--mute);font-size:13px;padding:0' });
+        ph.onclick = function () { file.click(); };
+        head.push(ph);
+      }
+      head.push(el('div', { style: 'flex:1;min-width:0' }, [inp, cs, el('div', { class: 'mute', style: 'margin-top:6px', text: n + ' 條記錄' + (x.photo ? '' : '・未有相片') })]));
+      box.appendChild(el('div', { class: 'card', style: 'position:relative' }, [
         el('div', { class: 'logrow' }, head),
-        el('div', { class: 'btnrow' }, [save, del])
+        el('div', { class: 'btnrow' }, photoBtns),
+        el('div', { class: 'btnrow' }, [save, del]),
+        file
       ]));
   }
 
